@@ -1,0 +1,27 @@
+# Asks LoopNow's server every half hour whether it's still there. When it isn't, this run fails and GitHub emails whoever set it up.
+# No key needed: the worker for deleted accounts looks a wrong password up in the database and says no. That "no" means all of it is up.
+# GitHub switches this off after 60 days without a change to this website, and emails first. Any new push starts the 60 days again.
+name: LoopNow server
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  push:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  up:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Is the server up
+        run: |
+          server=https://jzvwjtdlpactvgbyuzds.supabase.co
+          for try in 1 2 3 4; do
+            says=$(curl -s -m 30 -X POST -H 'x-loop-worker-secret: still there?' "$server/functions/v1/purge-account-deletions" || true)
+            files=$(curl -s -m 30 -o /dev/null -w '%{http_code}' "$server/storage/v1/status" || true)
+            echo "Try $try. Database: ${says:0:200}. Videos and photos: $files"
+            if [ "$says" = '{"error":"unauthorized"}' ] && [ "$files" = 200 ]; then echo "LoopNow's server is up."; exit 0; fi
+            sleep 45
+          done
+          echo "::error::LoopNow's server is down, or closed because of the plan's limits. Look at status.supabase.com and the Supabase dashboard."
+          exit 1
